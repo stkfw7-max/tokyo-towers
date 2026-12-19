@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>山手線 高層ビル・タワマン検索マップ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14171b);--ink:light-dark(#1a1f24,#e8ebee);--sub:light-dark(#5f6870,#9aa3ab);--line:light-dark(#e2e5e8,#2a3036);--card:light-dark(#f3f5f7,#1c2127);--accent:#2554c7;--accent2:light-dark(#e8eefc,#1e2a45);--yama:#5aa02c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 380px;overflow:hidden}
+#map{height:100vh;background:#e6e6e2}
+aside{height:100vh;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+header{padding:16px 18px 12px;background:#14233f;color:#f2f5fa}
+h1{margin:0;font-size:20px;font-weight:900;letter-spacing:.02em}
+header p{margin:2px 0 0;font-size:12.5px;opacity:.75}
+.controls{padding:12px 18px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.search{position:relative}
+.search input{width:100%;font:inherit;font-size:16px;padding:10px 12px 10px 36px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.search input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);opacity:.5}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+.row select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.row input[type=number]{width:74px;font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.row button{margin-left:auto;font:inherit;font-size:12.5px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--sub);cursor:pointer}
+.tag.res{background:#f1e8fa;border-color:#d9c3ef;color:#5b2a86}
+.row label{display:flex;gap:5px;align-items:center;cursor:pointer}
+.count{margin-left:auto;font-variant-numeric:tabular-nums}
+#list{flex:1;overflow-y:auto;margin:0;padding:6px 0;list-style:none}
+#list li{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:8px 18px;cursor:pointer;align-items:center}
+#list li:hover,#list li.on{background:var(--accent2)}
+#list img,.noimg{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--card);display:block}
+.noimg{display:grid;place-items:center;font-size:11px;color:var(--sub)}
+.nm{font-weight:700;line-height:1.35}
+.meta{font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
+.meta b{color:var(--ink);font-weight:700}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:99px;background:var(--card);border:1px solid var(--line);margin-left:4px;vertical-align:1px}
+.empty{padding:24px 18px;color:var(--sub)}
+footer{padding:8px 18px;font-size:11px;color:var(--sub);border-top:1px solid var(--line)}
+footer a{color:inherit}
+/* 地図上の名前 */
+.lbl{background:rgba(255,255,255,.92);border:0;box-shadow:0 1px 3px rgba(0,0,0,.25);border-radius:5px;padding:1px 6px;font:700 12px "Zen Kaku Gothic New",sans-serif;color:#1a1f24;white-space:nowrap}
+.lbl::before{display:none}
+.lbl.photo{padding:3px;text-align:center;line-height:1.3;width:98px;white-space:normal;font-size:11px;}
+.lbl.photo .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lbl.photo img{display:block;width:92px;height:58px;object-fit:cover;border-radius:3px;margin-bottom:2px}
+/* ポップアップ */
+.leaflet-popup-content{margin:0;width:260px!important}
+.leaflet-popup-content-wrapper{padding:0;overflow:hidden;border-radius:12px}
+.pop img{width:100%;height:190px;object-fit:cover;display:block;background:#ddd}
+.pop .b{padding:10px 14px 12px;font-family:"Zen Kaku Gothic New",sans-serif}
+.pop h3{margin:0 0 4px;font-size:16px;line-height:1.35}
+.pop dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:0;font-size:13px}
+.pop dt{color:#6b737a}.pop dd{margin:0}
+.pop .lk{margin-top:8px;font-size:12px;display:flex;gap:12px}
+.pop .credit{font-size:10.5px;color:#8a9298;margin-top:6px}
+.toggle{background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.3);padding:6px 10px;font:13px "Zen Kaku Gothic New",sans-serif;color:#1a1f24}
+.toggle label{display:flex;gap:6px;align-items:center;cursor:pointer;margin:2px 0}
+@media (max-width:760px){
+  body{grid-template-columns:1fr;grid-template-rows:55vh 45vh}
+  #map{height:55vh}
+  aside{height:45vh;border-left:0;border-top:1px solid var(--line)}
+  header{padding:10px 14px}h1{font-size:17px}header p{display:none}
+  .controls{padding:10px 14px}#list li{padding:7px 14px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+  <header>
+    <h1>山手線 高層ビル・タワマン検索マップ</h1>
+    <p>山手線の内側と沿線の高層ビル・タワーマンションを、名前・駅名・区・竣工年で探せます</p>
+  </header>
+  <div class="controls">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="q" type="search" placeholder="名前・駅名・区・年で検索（例：ヒルズ、新宿、2023）" autocomplete="off">
+    </div>
+    <div class="row">
+      <select id="type" aria-label="種類"><option value="">すべての種類</option><option value="b">オフィス・ホテルなど</option><option value="r">マンション</option></select>
+      <select id="ward" aria-label="区"><option value="">すべての区</option></select>
+    </div>
+    <div class="row">
+      <span>竣工</span>
+      <input id="y1" type="number" inputmode="numeric" placeholder="1960" min="1900" max="2030" aria-label="竣工年（から）">
+      <span>〜</span>
+      <input id="y2" type="number" inputmode="numeric" placeholder="2026" min="1900" max="2030" aria-label="竣工年（まで）">
+      <span>年</span>
+      <button id="reset" type="button">条件をクリア</button>
+    </div>
+    <div class="row">
+      <select id="sort"><option value="h">高い順</option><option value="y">新しい順</option><option value="n">名前順</option></select>
+      <label><input type="checkbox" id="inOnly">山手線の内側だけ</label>
+      <span class="count" id="count"></span>
+    </div>
+  </div>
+  <ul id="list"></ul>
+  <footer>データ：<a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>・<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>／写真：<a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>（各写真の作者・ライセンスはリンク先）／地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></footer>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>
+const T=window.TOWERS, Y=window.YAMANOTE;
+const thumb=(f,w)=>'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width='+w;
+const filePage=f=>'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(f.replace(/ /g,'_'));
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// 検索用の正規化：全角半角・ひらがな/カタカナ・大小文字をそろえる
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).replace(/[\s・･\-ー]/g,'');
+T.forEach((t,i)=>{t.i=i;t.key=norm([t.n,t.st+'駅',t.ward,t.y?t.y+'年':'',t.res?'マンション タワマン 住宅':'ビル'].join(' '))});
+
+const map=L.map('map',{zoomControl:true}).setView([35.682,139.742],13);
+L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+L.polygon(Y.map(s=>[s[1],s[2]]),{color:'#5aa02c',weight:4,opacity:.7,fill:true,fillOpacity:.04,interactive:false}).addTo(map);
+
+const maxH=Math.max(...T.map(t=>t.h||0));
+const color=t=>!t.h?'#7c8794':t.h>=200?'#c8302f':t.h>=150?'#e07b1f':'#2554c7';
+const radius=t=>t.h?5+9*Math.max(0,t.h-70)/(maxH-70):5;
+
+function popupHtml(t){
+  const rows=[];
+  if(t.h)rows.push(['高さ',t.h+' m']);
+  if(t.f)rows.push(['階数','地上'+t.f+'階']);
+  rows.push(['種類',t.res?'マンション':'オフィス・ホテルなど']);
+  if(t.y)rows.push(['竣工',t.y+'年']);
+  rows.push(['区',t.ward]);
+  rows.push(['最寄り',t.st+'駅（約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'）']);
+  rows.push(['場所',t.in?'山手線の内側':'山手線の外側（沿線）']);
+  return '<div class="pop">'+(t.img?'<a href="'+filePage(t.img)+'" target="_blank" rel="noopener"><img src="'+thumb(t.img,520)+'" alt="'+esc(t.n)+'の写真"></a>':'')+
+   '<div class="b"><h3>'+esc(t.n)+'</h3><dl>'+rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>').join('')+'</dl>'+
+   '<div class="lk">'+(t.w?'<a href="https://ja.wikipedia.org/wiki/'+encodeURIComponent(t.w)+'" target="_blank" rel="noopener">Wikipedia</a>':'')+
+   (t.osm?'<a href="https://www.openstreetmap.org/'+t.osm+'" target="_blank" rel="noopener">OpenStreetMap</a>':'')+'<a href="https://www.google.com/maps/search/?api=1&query='+t.lat+','+t.lon+'" target="_blank" rel="noopener">Googleマップ</a></div>'+
+   (t.img?'<div class="credit">写真：Wikimedia Commons（クリックで作者・ライセンス）</div>':'')+'</div></div>';
+}
+
+const layer=L.layerGroup().addTo(map);
+T.forEach(t=>{
+  t.m=L.circleMarker([t.lat,t.lon],{radius:radius(t),color:t.res?'#5b2a86':'#fff',weight:t.res?2.5:1.5,fillColor:color(t),fillOpacity:.92})
+    .bindPopup(()=>popupHtml(t),{maxWidth:260,minWidth:260,autoPanPadding:[30,30]})
+    .on('click',()=>highlight(t));
+});
+
+// 地図上の名前・写真ラベル
+const opt={showNames:true,showPhotos:false};
+function labelFor(t){
+  if(opt.showPhotos&&t.img)return {html:'<img src="'+thumb(t.img,170)+'" loading="lazy" alt=""><span class="t">'+esc(t.n)+'</span>',cls:'lbl photo'};
+  return {html:esc(t.n),cls:'lbl'};
+}
+function refreshLabels(){
+  const z=map.getZoom(), b=map.getBounds().pad(.1);
+  const shown=visible.filter(t=>b.contains([t.lat,t.lon]));
+  // 高い順に、画面上で重ならないラベルだけを選ぶ
+  const order=shown.slice().sort((a,c)=>(c.h||(c.f||0)*4)-(a.h||(a.f||0)*4));
+  const boxes=[],pick=new Set();
+  for(const t of order){
+    const p=map.latLngToContainerPoint([t.lat,t.lon]);
+    const photo=opt.showPhotos&&t.img;
+    const w=photo?98:Math.min(t.n.length*12.5+14,260), h=photo?96:22;
+    const r=radius(t), box=[p.x-w/2-3,p.y-r-h-6,p.x+w/2+3,p.y-r+2];
+    if(boxes.some(o=>box[0]<o[2]&&box[2]>o[0]&&box[1]<o[3]&&box[3]>o[1]))continue;
+    boxes.push(box);pick.add(t);
+  }
+  visible.forEach(t=>{
+    const want=(opt.showNames||opt.showPhotos)&&pick.has(t);
+    const tt=t.m.getTooltip();
+    if(!want){if(tt)t.m.unbindTooltip();t.lblMode=null;return}
+    const mode=(opt.showPhotos&&t.img)?'p':'n';
+    if(tt&&t.lblMode===mode)return;
+    if(tt)t.m.unbindTooltip();
+    const l=labelFor(t);
+    t.m.bindTooltip(l.html,{permanent:true,direction:'top',offset:[0,-radius(t)],className:l.cls});
+    t.lblMode=mode;
+  });
+}
+map.on('zoomend moveend',refreshLabels);
+
+const Toggle=L.Control.extend({onAdd(){
+  const d=L.DomUtil.create('div','toggle');
+  d.innerHTML='<label><input type="checkbox" id="tName" checked>名前を表示</label><label><input type="checkbox" id="tPhoto">写真を表示</label>';
+  L.DomEvent.disableClickPropagation(d);
+  d.querySelector('#tName').onchange=e=>{opt.showNames=e.target.checked;refreshLabels()};
+  d.querySelector('#tPhoto').onchange=e=>{opt.showPhotos=e.target.checked;refreshLabels()};
+  return d;
+}});
+new Toggle({position:'topright'}).addTo(map);
+const Legend=L.Control.extend({onAdd(){
+  const d=L.DomUtil.create('div','toggle');
+  d.innerHTML=[['#c8302f','200m以上'],['#e07b1f','150–200m'],['#2554c7','150m未満'],['#7c8794','高さ不明']].map(c=>'<div style="display:flex;gap:6px;align-items:center"><span style="width:10px;height:10px;border-radius:50%;background:'+c[0]+'"></span>'+c[1]+'</div>').join('')+'<div style="display:flex;gap:6px;align-items:center;margin-top:3px"><span style="width:10px;height:10px;border-radius:50%;border:2.5px solid #5b2a86;box-sizing:border-box"></span>紫のふち＝マンション</div>';
+  return d;
+}});
+new Legend({position:'bottomleft'}).addTo(map);
+
+// 一覧と検索
+const $=id=>document.getElementById(id);
+let visible=[];
+function render(){
+  const q=norm($('q').value.trim()), inOnly=$('inOnly').checked, s=$('sort').value;
+  const ty=$('type').value, wd=$('ward').value, y1=+$('y1').value||0, y2=+$('y2').value||0;
+  // 空白区切りの複数語はすべて含むものを探す（例：「港区 2023」）
+  const words=$('q').value.trim().split(/[\s　]+/).filter(Boolean).map(norm);
+  visible=T.filter(t=>words.every(w=>t.key.includes(w))&&(!inOnly||t.in)&&(!ty||(ty==='r')==!!t.res)&&(!wd||t.ward===wd)
+    &&(!(y1||y2)||(t.y&&(!y1||t.y>=y1)&&(!y2||t.y<=y2))));
+  const by={h:(a,b)=>(b.h||0)-(a.h||0)||(b.f||0)-(a.f||0),y:(a,b)=>(b.y||0)-(a.y||0),n:(a,b)=>a.n.localeCompare(b.n,'ja')}[s];
+  visible.sort(by);
+  layer.clearLayers();visible.forEach(t=>layer.addLayer(t.m));
+  $('count').textContent=visible.length+'件';
+  $('list').innerHTML=visible.length?visible.map(t=>'<li data-i="'+t.i+'">'+
+    (t.img?'<img src="'+thumb(t.img,140)+'" loading="lazy" alt="">':'<div class="noimg">写真なし</div>')+
+    '<div><div class="nm">'+esc(t.n)+(t.res?'<span class="tag res">マンション</span>':'')+(t.in?'':'<span class="tag">沿線</span>')+'</div><div class="meta">'+
+    [t.h?'<b>'+t.h+'m</b>':null,t.f?t.f+'階':null,t.y?t.y+'年竣工':null].filter(Boolean).join(' · ')+
+    '<br>'+esc(t.ward)+' · '+esc(t.st)+'駅から約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'</div></div></li>').join('')
+    :'<li class="empty" style="display:block">見つかりませんでした。別の言葉で試してください。</li>';
+  refreshLabels();
+}
+function highlight(t){
+  document.querySelectorAll('#list li.on').forEach(e=>e.classList.remove('on'));
+  const li=document.querySelector('#list li[data-i="'+t.i+'"]');
+  if(li){li.classList.add('on');li.scrollIntoView({block:'nearest',behavior:'smooth'})}
+}
+$('list').addEventListener('click',e=>{
+  const li=e.target.closest('li[data-i]');if(!li)return;
+  const t=T[+li.dataset.i];
+  map.flyTo([t.lat,t.lon],Math.max(map.getZoom(),16),{duration:.6});
+  map.once('moveend',()=>t.m.openPopup());
+  highlight(t);
+});
+$('q').addEventListener('input',()=>{render();
+  if(visible.length&&visible.length<=30&&$('q').value.trim())map.fitBounds(L.latLngBounds(visible.map(t=>[t.lat,t.lon])).pad(.2),{maxZoom:16});
+});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&visible[0])document.querySelector('#list li[data-i]').click()});
+// 区の選択肢（件数つき、多い順）
+const wc={};T.forEach(t=>wc[t.ward]=(wc[t.ward]||0)+1);
+$('ward').insertAdjacentHTML('beforeend',Object.entries(wc).sort((a,b)=>b[1]-a[1]).map(([w,c])=>'<option value="'+w+'">'+w+'（'+c+'）</option>').join(''));
+function fitVisible(){if(visible.length)map.fitBounds(L.latLngBounds(visible.map(t=>[t.lat,t.lon])).pad(.15),{maxZoom:16})}
+$('inOnly').onchange=render;$('sort').onchange=render;$('type').onchange=render;
+$('ward').onchange=()=>{render();fitVisible()};
+$('y1').oninput=render;$('y2').oninput=render;
+$('reset').onclick=()=>{['q','y1','y2'].forEach(id=>$(id).value='');$('type').value='';$('ward').value='';$('inOnly').checked=false;render();map.setView([35.682,139.742],13)};
+render();
+</script>
+</body>
+</html>
