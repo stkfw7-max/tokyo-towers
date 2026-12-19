@@ -102,7 +102,7 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
 <aside>
   <header>
     <h1>山手線 高層ビル・タワマン検索マップ</h1>
-    <p>山手線の内側と沿線の高層ビル・タワーマンションを、名前・駅名・区・竣工年で探せます</p>
+    <p>山手線の内側と沿線、中央区・江東区の全域の高層ビル・タワーマンションを、名前・駅名・区・竣工年で探せます</p>
   </header>
   <div class="controls">
     <div class="search">
@@ -110,10 +110,11 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
       <input id="q" type="search" placeholder="名前・駅名・区・年で検索（例：ヒルズ、新宿、2023）" autocomplete="off">
     </div>
     <details id="filters" open>
-    <summary>絞り込み（種類・区・竣工年）<span id="fcount"></span></summary>
+    <summary>絞り込み（種類・区・デベロッパー・竣工年）<span id="fcount"></span></summary>
     <div class="row">
       <select id="type" aria-label="種類"><option value="">すべての種類</option><option value="b">オフィス・ホテルなど</option><option value="r">マンション</option></select>
       <select id="ward" aria-label="区"><option value="">すべての区</option></select>
+      <select id="devsel" aria-label="デベロッパー"><option value="">すべてのデベロッパー</option></select>
     </div>
     <div class="row">
       <span>竣工</span>
@@ -142,9 +143,15 @@ const filePage=f=>'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // 検索用の正規化：全角半角・ひらがな/カタカナ・大小文字をそろえる
 const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).replace(/[\s・･\-ー]/g,'');
-T.forEach((t,i)=>{t.i=i;t.key=norm([t.n,t.st+'駅',t.ward,t.y?t.y+'年':'',t.res?'マンション タワマン 住宅':'ビル'].join(' '))});
+// 英語名の建物もカタカナ・漢字で見つかるよう、よく出る語の読みを検索用に足す
+const KANA={park:'パーク',parks:'パークス',tower:'タワー',towers:'タワーズ',city:'シティ',citytower:'シティタワー',court:'コート',grand:'グランド',bay:'ベイ',the:'ザ',shinagawa:'品川',harumi:'晴海',tsukishima:'月島',kachidoki:'勝どきカチドキ',toyosu:'豊洲',ikebukuro:'池袋',shibaura:'芝浦',toranomon:'虎ノ門',atago:'愛宕',akasaka:'赤坂',aoyama:'青山',roppongi:'六本木',nishiazabu:'西麻布',ariake:'有明',shinkawa:'新川',kiba:'木場',koen:'公園',brillia:'ブリリア',lions:'ライオンズ',livio:'リビオ',wellith:'ウェリス',canal:'キャナル',wharf:'ワーフ',west:'ウエスト',east:'イースト',south:'サウス',sky:'スカイ',skyz:'スカイズ',river:'リバー',tokyo:'東京',crest:'クレスト',residence:'レジデンス',moon:'ムーン',island:'アイランド',ginza:'銀座',hilltop:'ヒルトップ',hill:'ヒル',top:'トップ',luminary:'ルミナリー',royal:'ロイヤル',wellstate:'ウェルステイト',ocean:'オーシャン',urban:'アーバン',wing:'ウイング',bayward:'ベイワード',air:'エア',imprest:'インプレスト',famille:'ファミール',suite:'スイート',cosmo:'コスモ',cape:'ケープ',ist:'イスト',sun:'サン',village:'ヴィレッジ',flag:'フラッグ',belle:'ベル',face:'フェイス',saion:'サイオン',sakurazaka:'桜坂',times:'タイムズ',renaissance:'ルネサンス',link:'リンク',mark:'マーク',arx:'アークス',lieto:'リエト',proud:'プラウド',front:'フロント',blue:'ブルー',edge:'エッジ'};
+const yomi=n=>/[A-Za-z]/.test(n)?n.toLowerCase().split(/[^a-z]+/).map(w=>KANA[w]||'').join(''):'';
+T.forEach((t,i)=>{t.i=i;t.key=norm([t.n,yomi(t.n),t.st+'駅',t.ward,t.y?t.y+'年':'',t.res?'マンション タワマン 住宅':'ビル',t.dev,t.own,t.con,t.arc].filter(Boolean).join(' '))});
 
-const map=L.map('map',{zoomControl:true}).setView([35.682,139.742],13);
+const map=L.map('map',{zoomControl:true});
+const ALL=L.latLngBounds(T.map(t=>[t.lat,t.lon]));
+const home=()=>map.fitBounds(ALL.pad(.03));
+home();
 L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
 L.polygon(Y.map(s=>[s[1],s[2]]),{color:'#5aa02c',weight:4,opacity:.7,fill:true,fillOpacity:.04,interactive:false}).addTo(map);
 
@@ -159,8 +166,12 @@ function popupHtml(t){
   rows.push(['種類',t.res?'マンション':'オフィス・ホテルなど']);
   if(t.y)rows.push(['竣工',t.y+'年']);
   rows.push(['区',t.ward]);
+  if(t.dev)rows.push([t.res?'売主':'開発',t.dev+(t.devGuess?'（ブランド名から推定）':'')]);
+  if(t.own)rows.push(['所有',t.own]);
+  if(t.con)rows.push(['施工',t.con]);
+  if(t.arc)rows.push(['設計',t.arc]);
   rows.push(['最寄り',t.st+'駅（約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'）']);
-  rows.push(['場所',t.in?'山手線の内側':'山手線の外側（沿線）']);
+  rows.push(['場所',t.in?'山手線の内側':t.far?'山手線の外側':'山手線の外側（沿線）']);
   return '<div class="pop">'+(t.img?'<a href="'+filePage(t.img)+'" target="_blank" rel="noopener"><img src="'+thumb(t.img,520)+'" alt="'+esc(t.n)+'の写真"></a>':'')+
    '<div class="b"><h3>'+esc(t.n)+'</h3><dl>'+rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>').join('')+'</dl>'+
    '<div class="lk">'+(t.w?'<a href="https://ja.wikipedia.org/wiki/'+encodeURIComponent(t.w)+'" target="_blank" rel="noopener">Wikipedia</a>':'')+
@@ -234,21 +245,21 @@ const $=id=>document.getElementById(id);
 let visible=[];
 function render(){
   const q=norm($('q').value.trim()), inOnly=$('inOnly').checked, s=$('sort').value;
-  const ty=$('type').value, wd=$('ward').value, y1=+$('y1').value||0, y2=+$('y2').value||0;
+  const ty=$('type').value, wd=$('ward').value, dv=$('devsel').value, y1=+$('y1').value||0, y2=+$('y2').value||0;
   // 空白区切りの複数語はすべて含むものを探す（例：「港区 2023」）
   const words=$('q').value.trim().split(/[\s　]+/).filter(Boolean).map(norm);
-  visible=T.filter(t=>words.every(w=>t.key.includes(w))&&(!inOnly||t.in)&&(!ty||(ty==='r')==!!t.res)&&(!wd||t.ward===wd)
+  visible=T.filter(t=>words.every(w=>t.key.includes(w))&&(!inOnly||t.in)&&(!ty||(ty==='r')==!!t.res)&&(!wd||t.ward===wd)&&(!dv||(t.dev||'').includes(dv)||(t.own||'').includes(dv))
     &&(!(y1||y2)||(t.y&&(!y1||t.y>=y1)&&(!y2||t.y<=y2))));
   const by={h:(a,b)=>(b.h||0)-(a.h||0)||(b.f||0)-(a.f||0),y:(a,b)=>(b.y||0)-(a.y||0),n:(a,b)=>a.n.localeCompare(b.n,'ja')}[s];
   visible.sort(by);
   layer.clearLayers();visible.forEach(t=>layer.addLayer(t.m));
   $('count').textContent=visible.length+'件';
-  const nf=[ty,wd,y1||y2].filter(Boolean).length;$('fcount').textContent=nf?nf+'件指定中':'';
+  const nf=[ty,wd,dv,y1||y2].filter(Boolean).length;$('fcount').textContent=nf?nf+'件指定中':'';
   $('list').innerHTML=visible.length?visible.map(t=>'<li data-i="'+t.i+'">'+
     (t.img?'<img src="'+thumb(t.img,140)+'" loading="lazy" alt="">':'<div class="noimg">写真なし</div>')+
-    '<div><div class="nm">'+esc(t.n)+(t.res?'<span class="tag res">マンション</span>':'')+(t.in?'':'<span class="tag">沿線</span>')+'</div><div class="meta">'+
+    '<div><div class="nm">'+esc(t.n)+(t.res?'<span class="tag res">マンション</span>':'')+(t.in?'':'<span class="tag">'+(t.far?'山手線の外':'沿線')+'</span>')+'</div><div class="meta">'+
     [t.h?'<b>'+t.h+'m</b>':null,t.f?t.f+'階':null,t.y?t.y+'年竣工':null].filter(Boolean).join(' · ')+
-    '<br>'+esc(t.ward)+' · '+esc(t.st)+'駅から約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'</div></div></li>').join('')
+    '<br>'+esc(t.ward)+(t.dev||t.own?' · '+esc((t.dev||t.own).split('・')[0]):'')+' · '+esc(t.st)+'駅から約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'</div></div></li>').join('')
     :'<li class="empty" style="display:block">見つかりませんでした。別の言葉で試してください。</li>';
   refreshLabels();
 }
@@ -274,8 +285,12 @@ $('ward').insertAdjacentHTML('beforeend',Object.entries(wc).sort((a,b)=>b[1]-a[1
 function fitVisible(){if(visible.length)map.fitBounds(L.latLngBounds(visible.map(t=>[t.lat,t.lon])).pad(.15),{maxZoom:16})}
 $('inOnly').onchange=render;$('sort').onchange=render;$('type').onchange=render;
 $('ward').onchange=()=>{render();fitVisible()};
+// デベロッパーの選択肢（開発・売主・所有から、2棟以上のもの）
+const dc={};T.forEach(t=>new Set([...(t.dev||'').split('・'),...(t.own||'').split('・')].filter(Boolean)).forEach(d=>dc[d]=(dc[d]||0)+1));
+$('devsel').insertAdjacentHTML('beforeend',Object.entries(dc).filter(e=>e[1]>=2).sort((a,b)=>b[1]-a[1]).map(([d,c])=>'<option value="'+esc(d)+'">'+esc(d)+'（'+c+'）</option>').join(''));
+$('devsel').onchange=()=>{render();fitVisible()};
 $('y1').oninput=render;$('y2').oninput=render;
-$('reset').onclick=()=>{['q','y1','y2'].forEach(id=>$(id).value='');$('type').value='';$('ward').value='';$('inOnly').checked=false;render();map.setView([35.682,139.742],13)};
+$('reset').onclick=()=>{['q','y1','y2'].forEach(id=>$(id).value='');$('type').value='';$('ward').value='';$('devsel').value='';$('inOnly').checked=false;render();home()};
 if(matchMedia('(max-width:760px)').matches)$('filters').removeAttribute('open');
 // スマホ：一覧から選んだら地図が見えるようにする
 $('list').addEventListener('click',()=>{if(matchMedia('(max-width:760px)').matches)window.scrollTo(0,0)});
