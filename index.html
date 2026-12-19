@@ -71,6 +71,22 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
 #filters[open]>.row{margin-top:8px}
 #fcount{background:var(--accent);color:#fff;border-radius:99px;padding:0 7px;font-size:11.5px}
 #fcount:empty{display:none}
+.subway{max-width:230px}
+.subway summary{cursor:pointer;font-weight:700;list-style:none;display:flex;gap:6px;align-items:center;min-height:26px}
+.subway summary::-webkit-details-marker{display:none}
+.subway .lines{max-height:calc(100vh - 330px);overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:0 8px;margin-top:4px}
+.subway .lines label{font-size:12.5px;white-space:nowrap}
+.subway .chip{display:inline-block;width:16px;height:16px;border-radius:50%;color:#fff;font:700 10px/16px sans-serif;text-align:center;flex:none}
+.subway .all{display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:4px;font-size:12px}
+.subway .all a{color:#2554c7;cursor:pointer}
+.stlbl{background:rgba(255,255,255,.85);border:0;box-shadow:none;padding:0 4px;font:700 11px "Zen Kaku Gothic New",sans-serif;color:#333;border-radius:3px}
+.stlbl::before{display:none}
+.stpop h3{margin:0 0 4px;font-size:15px}
+.stpop .chips{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.stpop .chips span{color:#fff;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px}
+.stpop ol{margin:0;padding-left:18px;font-size:12.5px;max-height:180px;overflow:auto}
+.stpop li{cursor:pointer;color:#2554c7}
+.stpop .b{padding:10px 14px 12px;font-family:"Zen Kaku Gothic New",sans-serif}
 @media (max-width:760px){
   body{grid-template-columns:1fr;grid-template-rows:55vh 45vh}
   #map{height:55vh}
@@ -91,6 +107,8 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
   .leaflet-control-zoom a{width:36px!important;height:36px!important;line-height:36px!important}
   .leaflet-popup-content{width:240px!important}
   .pop img{height:150px}
+  .subway .lines{max-height:calc(52dvh - 240px)}
+  body.maponly .subway .lines{max-height:calc(100dvh - 300px)}
   footer{font-size:9.5px;padding:3px 12px;line-height:1.35}
   header{padding:8px 12px}h1{font-size:16px}
   body:not(.maponly) .legend{display:none}
@@ -132,10 +150,11 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
     </div>
   </div>
   <ul id="list"></ul>
-  <footer>データ：<a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>・<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>／写真：<a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>（各写真の作者・ライセンスはリンク先）／地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></footer>
+  <footer>データ：<a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>・<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>／写真：<a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>（各写真の作者・ライセンスはリンク先）／地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>／地下鉄：OpenStreetMap</footer>
 </aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="data.js"></script>
+<script src="subway.js"></script>
 <script>
 const T=window.TOWERS, Y=window.YAMANOTE;
 const thumb=(f,w)=>'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(f)+'?width='+w;
@@ -239,6 +258,59 @@ const Legend=L.Control.extend({onAdd(){
   return d;
 }});
 new Legend({position:'bottomleft'}).addTo(map);
+
+// 地下鉄の路線と駅
+map.createPane('lines').style.zIndex=350;
+map.createPane('stations').style.zIndex=380;
+const SUB=window.SUBWAY||[], STN=window.SUBWAY_ST||[];
+const lineOn={};SUB.forEach(l=>lineOn[l.ref]=true);
+const lineLayer={};
+SUB.forEach(l=>{lineLayer[l.ref]=L.layerGroup(l.segs.map(seg=>L.polyline(seg,{pane:'lines',color:l.color,weight:4,opacity:.75,interactive:false})))});
+const LCOL=Object.fromEntries(SUB.map(l=>[l.ref,l.color])), LNAME=Object.fromEntries(SUB.map(l=>[l.ref,l.name]));
+const stLayer=L.layerGroup();
+const fmtD=d=>d>=1000?(d/1000).toFixed(1)+'km':Math.round(d/10)*10+'m';
+const dM=(a,b,c,d)=>{const r=Math.PI/180;return Math.hypot((d-b)*r*Math.cos((a+c)/2*r),(c-a)*r)*6371000};
+function stPopup(s){
+  const near=T.map(t=>[t,dM(s[1],s[2],t.lat,t.lon)]).filter(x=>x[1]<=600).sort((a,b)=>(b[0].h||(b[0].f||0)*3.5)-(a[0].h||(a[0].f||0)*3.5)).slice(0,12);
+  return '<div class="stpop"><div class="b"><h3>'+esc(s[0])+'駅</h3><div class="chips">'+s[3].map(r=>'<span style="background:'+LCOL[r]+'">'+r+' '+LNAME[r]+'</span>').join('')+'</div>'+
+    (near.length?'<div style="font-size:12px;color:#6b737a;margin-bottom:2px">600m以内の高層ビル・タワマン（'+near.length+(near.length===12?'+':'')+'）</div><ol>'+near.map(([t,d])=>'<li data-i="'+t.i+'">'+esc(t.n)+'<span style="color:#6b737a">（'+fmtD(d)+'）</span></li>').join('')+'</ol>':'<div style="font-size:12px;color:#6b737a">600m以内に登録された建物はありません</div>')+'</div></div>';
+}
+const stMarkers=STN.map(s=>{
+  const m=L.circleMarker([s[1],s[2]],{pane:'stations',radius:s[3].length>1?5:4,color:'#333',weight:1.5,fillColor:'#fff',fillOpacity:1})
+    .bindPopup(()=>stPopup(s),{maxWidth:280,minWidth:Math.min(240,innerWidth-80)});
+  m.s=s;return m;
+});
+map.on('popupopen',e=>{e.popup.getElement().querySelectorAll('.stpop li[data-i]').forEach(li=>li.onclick=()=>{const t=T[+li.dataset.i];if(!layer.hasLayer(t.m)){$('reset').click()}map.flyTo([t.lat,t.lon],Math.max(map.getZoom(),16),{duration:.6});map.once('moveend',()=>t.m.openPopup());highlight(t)})});
+function refreshSubway(){
+  SUB.forEach(l=>{const on=subOn&&lineOn[l.ref];if(on&&!map.hasLayer(lineLayer[l.ref]))lineLayer[l.ref].addTo(map);if(!on&&map.hasLayer(lineLayer[l.ref]))map.removeLayer(lineLayer[l.ref])});
+  const z=map.getZoom();
+  stMarkers.forEach(m=>{const on=subOn&&m.s[3].some(r=>lineOn[r]);
+    if(on&&!stLayer.hasLayer(m))stLayer.addLayer(m);if(!on&&stLayer.hasLayer(m))stLayer.removeLayer(m);
+    const want=on&&z>=15;const tt=m.getTooltip();
+    if(want&&!(tt&&tt.options.permanent)){if(tt)m.unbindTooltip();m.bindTooltip(m.s[0],{permanent:true,direction:'right',offset:[5,0],className:'stlbl'})}
+    if(!want&&tt&&tt.options.permanent){m.unbindTooltip()}
+    if(!want&&!m.getTooltip())m.bindTooltip(m.s[0]+'駅',{direction:'top'});
+  });
+  if(subOn&&!map.hasLayer(stLayer))stLayer.addTo(map);if(!subOn&&map.hasLayer(stLayer))map.removeLayer(stLayer);
+}
+let subOn=true;
+const SubCtl=L.Control.extend({onAdd(){
+  const d=L.DomUtil.create('details','toggle subway');
+  d.innerHTML='<summary><input type="checkbox" id="subAll" checked aria-label="地下鉄を表示">地下鉄 ▾</summary><div class="all"><a data-a="on">すべて表示</a><a data-a="off">すべて隠す</a><a data-a="metro">メトロだけ</a><a data-a="toei">都営だけ</a></div><div class="lines">'+
+    SUB.map(l=>'<label><input type="checkbox" data-ref="'+l.ref+'" checked><span class="chip" style="background:'+l.color+'">'+l.ref+'</span>'+l.name+'</label>').join('')+
+    '</div>';
+  L.DomEvent.disableClickPropagation(d);L.DomEvent.disableScrollPropagation(d);
+  const sync=()=>d.querySelectorAll('[data-ref]').forEach(c=>c.checked=lineOn[c.dataset.ref]);
+  d.querySelector('#subAll').onclick=e=>e.stopPropagation();
+  d.querySelector('#subAll').onchange=e=>{subOn=e.target.checked;refreshSubway()};
+  d.querySelectorAll('[data-ref]').forEach(c=>c.onchange=()=>{lineOn[c.dataset.ref]=c.checked;if(c.checked&&!subOn){subOn=true;d.querySelector('#subAll').checked=true}refreshSubway()});
+  d.querySelectorAll('[data-a]').forEach(a=>a.onclick=()=>{const k=a.dataset.a;SUB.forEach(l=>lineOn[l.ref]=k==='on'||(k==='metro'&&l.op==='東京メトロ')||(k==='toei'&&l.op==='都営'));
+    subOn=k!=='off';d.querySelector('#subAll').checked=subOn;sync();refreshSubway()});
+  return d;
+}});
+new SubCtl({position:'topright'}).addTo(map);
+map.on('zoomend',refreshSubway);
+refreshSubway();
 
 // 一覧と検索
 const $=id=>document.getElementById(id);
