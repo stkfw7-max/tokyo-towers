@@ -63,6 +63,15 @@ body.maponly{grid-template-columns:1fr!important;grid-template-rows:1fr!importan
 body.maponly aside{display:none}
 body.maponly #map{height:100vh!important;height:100dvh!important}
 .tabbar{display:none}
+.leaflet-pane.blend{mix-blend-mode:multiply}
+.elev{margin-top:6px;font-size:11.5px;line-height:1.3}
+.elev .bar{display:flex;height:9px;border-radius:3px;overflow:hidden;margin:3px 0 1px}
+.elev .bar i{flex:1}
+.elev .ticks{display:flex;justify-content:space-between;color:#555}
+.elev .sea{display:flex;gap:5px;align-items:center;margin-top:2px;color:#555}
+.elev .sea i{width:12px;height:9px;border-radius:2px;background:rgb(70,125,215)}
+body:not(.terrain) .elev{display:none}
+.pop .gh{font-weight:700}
 .toggle button{display:block;width:100%;margin-top:6px;font:inherit;font-weight:700;padding:5px 8px;border-radius:6px;border:1px solid #c9ced3;background:#14233f;color:#fff;cursor:pointer}
 #filters{display:grid;gap:8px}
 #filters summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--sub);list-style:none;display:flex;align-items:center;gap:6px}
@@ -167,7 +176,7 @@ body.maponly #map{height:100vh!important;height:100dvh!important}
     </div>
   </div>
   <ul id="list"></ul>
-  <footer>データ：<a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>・<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>／写真：<a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>（各写真の作者・ライセンスはリンク先）／地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>／地下鉄：OpenStreetMap</footer>
+  <footer>データ：<a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a>・<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>／写真：<a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>（各写真の作者・ライセンスはリンク先）／地図・標高：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>／地下鉄：OpenStreetMap</footer>
 </aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="data.js"></script>
@@ -188,7 +197,66 @@ const map=L.map('map',{zoomControl:true});
 const ALL=L.latLngBounds(T.map(t=>[t.lat,t.lon]));
 const home=()=>map.fitBounds(ALL.pad(.03));
 home();
-L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+const baseTiles=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+
+/* ---------- 高低差（国土地理院の標高タイルを 0〜40m で色分け＋陰影） ---------- */
+const GSI='https://cyberjapandata.gsi.go.jp/xyz/';
+const demCache=new Map();
+function decodeDem(d){
+  const a=new Float32Array(65536);
+  for(let i=0;i<65536;i++){const j=i*4;if(d[j+3]===0){a[i]=NaN;continue}
+    const x=d[j]*65536+d[j+1]*256+d[j+2];a[i]=x<8388608?x*0.01:x===8388608?NaN:(x-16777216)*0.01}
+  return a;
+}
+const demCv=document.createElement('canvas');demCv.width=demCv.height=256;
+const demCx=demCv.getContext('2d',{willReadFrequently:true});
+function demTile(kind,z,x,y){
+  const k=kind+'/'+z+'/'+x+'/'+y;
+  if(!demCache.has(k))demCache.set(k,fetch(GSI+k+'.png').then(r=>r.ok?r.blob():null).then(b=>b?createImageBitmap(b):null).then(img=>{
+    if(!img)return null;demCx.clearRect(0,0,256,256);demCx.drawImage(img,0,0);return decodeDem(demCx.getImageData(0,0,256,256).data)}).catch(()=>null));
+  return demCache.get(k);
+}
+function wpx(lat,lng,z){const n=256*2**z,s=Math.sin(lat*Math.PI/180);return [(lng+180)/360*n,(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]}
+// ある地点の標高（5mメッシュ→10mメッシュの順）
+async function elev(lat,lng){
+  for(const [kind,z] of [['dem5a_png',15],['dem_png',14]]){
+    const [x,y]=wpx(lat,lng,z),tx=Math.floor(x/256),ty=Math.floor(y/256);
+    const a=await demTile(kind,z,tx,ty);
+    if(a){const v=a[(Math.floor(y)-ty*256)*256+(Math.floor(x)-tx*256)];if(!isNaN(v))return v}
+  }
+  return NaN;
+}
+const STOPS=[[0,[245,244,228]],[.12,[226,238,198]],[.28,[192,222,160]],[.5,[134,190,118]],[.72,[72,148,88]],[.9,[36,108,66]],[1,[18,76,48]]];
+const ELEV_TOP=40;
+const LUT=[];for(let i=0;i<=200;i++){const t=i/200;let k=0;while(k<STOPS.length-2&&t>STOPS[k+1][0])k++;const [t0,c0]=STOPS[k],[t1,c1]=STOPS[k+1],q=(t-t0)/(t1-t0);LUT.push(c0.map((v,j)=>Math.round(v+(c1[j]-v)*q)))}
+function paintDem(cv,a){
+  const ctx=cv.getContext('2d'),im=ctx.createImageData(256,256),d=im.data;
+  for(let i=0;i<65536;i++){const h=a[i],j=i*4;
+    if(isNaN(h)){d[j+3]=0;continue}
+    if(h<0){const q=Math.min(1,-h/4);d[j]=150-80*q;d[j+1]=200-75*q;d[j+2]=240-25*q;d[j+3]=255}  // 海抜0m未満
+    else{const c=LUT[Math.min(200,Math.round(h/ELEV_TOP*200))];d[j]=c[0];d[j+1]=c[1];d[j+2]=c[2];d[j+3]=255}}
+  ctx.putImageData(im,0,0);
+}
+map.createPane('relief').style.zIndex=150;
+const shadeP=map.createPane('shade');shadeP.style.zIndex=180;shadeP.classList.add('blend');
+const Relief=L.GridLayer.extend({createTile(c,done){
+  const t=document.createElement('canvas');t.width=t.height=256;
+  (c.z>=15?demTile('dem5a_png',c.z,c.x,c.y):demTile('dem_png',c.z,c.x,c.y)).then(a=>{if(a)paintDem(t,a);done(null,t)});
+  return t}});
+const relief=new Relief({pane:'relief',maxNativeZoom:15,minNativeZoom:11,attribution:'標高：国土地理院'});
+const shade=L.tileLayer(GSI+'hillshademap/{z}/{x}/{y}.png',{pane:'shade',opacity:.45,maxNativeZoom:16,maxZoom:18});
+function setTerrain(on){
+  document.body.classList.toggle('terrain',on);
+  if(on){relief.addTo(map);shade.addTo(map);map.getPane('tilePane').classList.add('blend');baseTiles.setOpacity(.75)}
+  else{map.removeLayer(relief);map.removeLayer(shade);map.getPane('tilePane').classList.remove('blend');baseTiles.setOpacity(1)}
+}
+// 地図の空いた所を押すと、その地点の標高を出す（高低差の表示中）
+map.on('click',async e=>{
+  if(!document.body.classList.contains('terrain'))return;
+  const pop=L.popup().setLatLng(e.latlng).setContent('標高 …').openOn(map);
+  const h=await elev(e.latlng.lat,e.latlng.lng);
+  pop.setContent('<b style="font-size:17px">'+(isNaN(h)?'—':h.toFixed(1))+' m</b><br><span style="color:#666">この地点の標高</span>');
+});
 L.polygon(Y.map(s=>[s[1],s[2]]),{color:'#5aa02c',weight:4,opacity:.7,fill:true,fillOpacity:.04,interactive:false}).addTo(map);
 
 const maxH=Math.max(...T.map(t=>t.h||0));
@@ -202,6 +270,7 @@ function popupHtml(t){
   rows.push(['種類',t.res?'マンション':'オフィス・ホテルなど']);
   if(t.y)rows.push(['竣工',t.y+'年']);
   rows.push(['区',t.ward]);
+  rows.push(['地盤の標高','__GH__']);
   if(t.dev)rows.push([t.res?'売主':'開発',t.dev+(t.devGuess?'（ブランド名から推定）':'')]);
   if(t.own)rows.push(['所有',t.own]);
   if(t.con)rows.push(['施工',t.con]);
@@ -209,7 +278,7 @@ function popupHtml(t){
   rows.push(['最寄り',t.st+'駅（約'+(t.sd>=1000?(t.sd/1000).toFixed(1)+'km':t.sd+'m')+'）']);
   rows.push(['場所',t.in?'山手線の内側':t.far?'山手線の外側':'山手線の外側（沿線）']);
   return '<div class="pop">'+(t.img?'<a href="'+filePage(t.img)+'" target="_blank" rel="noopener"><img src="'+thumb(t.img,520)+'" alt="'+esc(t.n)+'の写真"></a>':'')+
-   '<div class="b"><h3>'+esc(t.n)+'</h3><dl>'+rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>').join('')+'</dl>'+
+   '<div class="b"><h3>'+esc(t.n)+'</h3><dl>'+rows.map(r=>'<dt>'+r[0]+'</dt>'+(r[1]==='__GH__'?'<dd class="gh" data-lat="'+t.lat+'" data-lon="'+t.lon+'">…</dd>':'<dd>'+esc(r[1])+'</dd>')).join('')+'</dl>'+
    '<div class="lk">'+(t.w?'<a href="https://ja.wikipedia.org/wiki/'+encodeURIComponent(t.w)+'" target="_blank" rel="noopener">Wikipedia</a>':'')+
    (t.osm?'<a href="https://www.openstreetmap.org/'+t.osm+'" target="_blank" rel="noopener">OpenStreetMap</a>':'')+'<a href="https://www.google.com/maps/search/?api=1&query='+t.lat+','+t.lon+'" target="_blank" rel="noopener">Googleマップ</a></div>'+
    (t.img?'<div class="credit">写真：Wikimedia Commons（クリックで作者・ライセンス）</div>':'')+'</div></div>';
@@ -217,7 +286,7 @@ function popupHtml(t){
 
 const layer=L.layerGroup().addTo(map);
 T.forEach(t=>{
-  t.m=L.circleMarker([t.lat,t.lon],{radius:radius(t),color:t.res?'#5b2a86':'#fff',weight:t.res?2.5:1.5,fillColor:color(t),fillOpacity:.92})
+  t.m=L.circleMarker([t.lat,t.lon],{bubblingMouseEvents:false,radius:radius(t),color:t.res?'#5b2a86':'#fff',weight:t.res?2.5:1.5,fillColor:color(t),fillOpacity:.92})
     .bindPopup(()=>popupHtml(t),{maxWidth:260,minWidth:Math.min(260,innerWidth-80),autoPanPadding:[20,20]})
     .on('click',()=>highlight(t));
 });
@@ -258,8 +327,9 @@ map.on('zoomend moveend',refreshLabels);
 
 const Toggle=L.Control.extend({onAdd(){
   const d=L.DomUtil.create('div','toggle');
-  d.innerHTML='<label><input type="checkbox" id="tName" checked>名前を表示</label><label><input type="checkbox" id="tPhoto">写真を表示</label><button type="button" id="fullBtn" aria-pressed="false">地図だけ表示</button>';
+  d.innerHTML='<label><input type="checkbox" id="tTerrain" checked>高低差を表示</label><div class="elev"><div class="bar">'+LUT.filter((_,i)=>i%20===0).map(c=>'<i style="background:rgb('+c+')"></i>').join('')+'</div><div class="ticks"><span>0</span><span>20</span><span>40m〜</span></div><div class="sea"><i></i>海抜0m未満</div></div><label><input type="checkbox" id="tName" checked>名前を表示</label><label><input type="checkbox" id="tPhoto">写真を表示</label><button type="button" id="fullBtn" aria-pressed="false">地図だけ表示</button>';
   L.DomEvent.disableClickPropagation(d);
+  d.querySelector('#tTerrain').onchange=e=>setTerrain(e.target.checked);
   d.querySelector('#tName').onchange=e=>{opt.showNames=e.target.checked;refreshLabels()};
   d.querySelector('#tPhoto').onchange=e=>{opt.showPhotos=e.target.checked;refreshLabels()};
   // 地図だけを全画面で表示（一覧を隠す）
@@ -267,6 +337,7 @@ const Toggle=L.Control.extend({onAdd(){
   return d;
 }});
 new Toggle({position:'topright'}).addTo(map);
+setTerrain(true);
 const Legend=L.Control.extend({onAdd(){
   const d=L.DomUtil.create('div','toggle legend');
   d.innerHTML=[['#c8302f','200m以上'],['#e07b1f','150–200m'],['#2554c7','150m未満'],['#7c8794','高さ不明']].map(c=>'<div style="display:flex;gap:6px;align-items:center"><span style="width:10px;height:10px;border-radius:50%;background:'+c[0]+'"></span>'+c[1]+'</div>').join('')+'<div style="display:flex;gap:6px;align-items:center;margin-top:3px"><span style="width:10px;height:10px;border-radius:50%;border:2.5px solid #5b2a86;box-sizing:border-box"></span>紫のふち＝マンション</div>';
@@ -302,11 +373,14 @@ function stPopup(s){
     (near.length?'<div style="font-size:12px;color:#6b737a;margin-bottom:2px">600m以内の高層ビル・タワマン（'+near.length+(near.length===12?'+':'')+'）</div><ol>'+near.map(([t,d])=>'<li data-i="'+t.i+'">'+esc(t.n)+'<span style="color:#6b737a">（'+fmtD(d)+'）</span></li>').join('')+'</ol>':'<div style="font-size:12px;color:#6b737a">600m以内に登録された建物はありません</div>')+'</div></div>';
 }
 const stMarkers=STN.map(s=>{
-  const m=L.circleMarker([s[1],s[2]],{pane:'stations',radius:s[3].length>1?5:4,color:'#333',weight:1.5,fillColor:'#fff',fillOpacity:1})
+  const m=L.circleMarker([s[1],s[2]],{pane:'stations',bubblingMouseEvents:false,radius:s[3].length>1?5:4,color:'#333',weight:1.5,fillColor:'#fff',fillOpacity:1})
     .bindPopup(()=>stPopup(s),{maxWidth:280,minWidth:Math.min(240,innerWidth-80)});
   m.s=s;return m;
 });
-map.on('popupopen',e=>{e.popup.getElement().querySelectorAll('.stpop li[data-i]').forEach(li=>li.onclick=()=>{const t=T[+li.dataset.i];if(!layer.hasLayer(t.m)){$('reset').click()}map.flyTo([t.lat,t.lon],Math.max(map.getZoom(),16),{duration:.6});map.once('moveend',()=>t.m.openPopup());highlight(t)})});
+map.on('popupopen',e=>{
+  const gh=e.popup.getElement().querySelector('.gh');
+  if(gh)elev(+gh.dataset.lat,+gh.dataset.lon).then(h=>{gh.textContent=isNaN(h)?'—':'約'+h.toFixed(1)+' m'+(h<0?'（海抜0m未満）':'')});
+e.popup.getElement().querySelectorAll('.stpop li[data-i]').forEach(li=>li.onclick=()=>{const t=T[+li.dataset.i];if(!layer.hasLayer(t.m)){$('reset').click()}map.flyTo([t.lat,t.lon],Math.max(map.getZoom(),16),{duration:.6});map.once('moveend',()=>t.m.openPopup());highlight(t)})});
 function refreshSubway(){
   SUB.forEach(l=>{const on=subOn&&lineOn[l.ref];if(on&&!map.hasLayer(lineLayer[l.ref]))lineLayer[l.ref].addTo(map);if(!on&&map.hasLayer(lineLayer[l.ref]))map.removeLayer(lineLayer[l.ref])});
   const z=map.getZoom();
